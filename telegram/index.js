@@ -199,7 +199,10 @@ function createTelegram({ sql, fetchImpl = fetch, log = console } = {}) {
       } catch (e) {
         state.lastError = e.message;
         // a webhook left over from the old bot blocks getUpdates: remove it once
-        if (/webhook/i.test(e.message)) { await tg('deleteWebhook', {}).catch(() => {}); continue; }
+        if (/webhook/i.test(e.message)) { log.warn('[telegram] a webhook was set (old bot?): removing it to use polling'); await tg('deleteWebhook', {}).catch(() => {}); continue; }
+        // 409 "terminated by other getUpdates request": another copy of a bot is using this same token
+        if (/Conflict|other getUpdates/i.test(e.message)) log.error('[telegram] another program is reading this bot\'s messages with the same token (an old deploy or service still running?). Stop it so this one can answer.');
+        else log.error('[telegram] polling:', e.message);
         await new Promise(r => setTimeout(r, 5000));
       }
     }
