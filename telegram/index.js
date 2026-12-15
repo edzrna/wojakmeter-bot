@@ -63,7 +63,12 @@ function createTelegram({ sql, fetchImpl = fetch, log = console } = {}) {
   }
   const getJson = async path => { try { const r = await fetchImpl(site + path, { headers: { accept: 'application/json' } }); return r.ok ? await r.json() : null; } catch { return null; } };
   const kb = rows => ({ inline_keyboard: rows.map(r => r.map(b => ({ text: b.text, url: b.url }))) });
-  const sendPhoto = (chat, photo, caption, rows) => tg('sendPhoto', { chat_id: chat, photo, caption, parse_mode: 'HTML', ...(rows ? { reply_markup: kb(rows) } : {}) });
+  /* If Telegram can't download the card (the site slow or down), the text still goes out:
+     the bot never stays silent. */
+  async function sendPhoto(chat, photo, caption, rows) {
+    try { return await tg('sendPhoto', { chat_id: chat, photo, caption, parse_mode: 'HTML', ...(rows ? { reply_markup: kb(rows) } : {}) }, 30000); }
+    catch (e) { log.error('[telegram] photo failed, sending text:', e.message); return sendText(chat, caption, rows); }
+  }
   const sendText = (chat, text, rows) => tg('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...(rows ? { reply_markup: kb(rows) } : {}) });
   const open = (path, text = 'Open WojakMeter') => [[{ text, url: site + path }]];
 
@@ -180,6 +185,7 @@ function createTelegram({ sql, fetchImpl = fetch, log = console } = {}) {
     const msg = u.message;
     if (!msg || !msg.chat || !msg.text) return;
     const cmd = T.parseCommand(msg.text), chat = msg.chat.id;
+    log.log(`[telegram] ${msg.chat.type || 'chat'} ${chat}: ${String(msg.text).slice(0, 40)}`);
     if (!cmd || cmd[0] === 'start' || cmd[0] === 'help') return sendText(chat, T.HELP.replace('{bot}', state.username || 'WojakMeterBot') + T.FOOTER);
     if (cmd[0] === 'mood') return replyMood(chat);
     if (cmd[0] === 'coin' || cmd[0] === 'c') return replyCoin(chat, cmd[1]);
@@ -194,7 +200,12 @@ function createTelegram({ sql, fetchImpl = fetch, log = console } = {}) {
         const updates = await tg('getUpdates', { offset, timeout: 50, allowed_updates: ['message', 'inline_query'] }, 60000);
         for (const u of updates) {
           offset = u.update_id + 1;
-          try { await handle(u); } catch (e) { log.error('[telegram] reply:', e.message); }
+          try { await handle(u); }
+          catch (e) {
+            log.error('[telegram] reply:', e.message);
+            const chat = u.message && u.message.chat && u.message.chat.id;
+            if (chat) await sendText(chat, 'Something went wrong on my side. Try again in a minute.').catch(() => {});
+          }
         }
       } catch (e) {
         state.lastError = e.message;

@@ -49,7 +49,7 @@ test('channel: mood change needs two readings and the gap; coins once per 12h', 
   const sql = await createTestSql();
   const w = fakeWorld();
   const tg = createTelegram({ sql, fetchImpl: w.fetchImpl, log: quietLog });
-  const t0 = new Date('2026-12-15T20:00:00Z');
+  const t0 = new Date();
   let r = await tg.look(t0);                                   // seeds the mood, posts SOL (-11%)
   assert.deepEqual(r.done, ['coin:SOL']);
   w.setIndex({ ok: true, score: 25, mood: 'concern', emotion: { label: 'Fear' } });
